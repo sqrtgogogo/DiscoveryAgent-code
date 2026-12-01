@@ -15,10 +15,27 @@ _ANTHROPIC_PRICING_PER_MILLION = {
 
 
 def anthropic_api_calculate_cost(response, model="claude-opus-4-6"):
-    input_price, output_price = _ANTHROPIC_PRICING_PER_MILLION[model]
+    prices = _ANTHROPIC_PRICING_PER_MILLION.get(model)
+    if prices is None:  # aliases / newer ids: match by family, default to the opus tier
+        family = next((k for k in _ANTHROPIC_PRICING_PER_MILLION if k.startswith(model) or model.startswith(k)), None)
+        prices = _ANTHROPIC_PRICING_PER_MILLION.get(family) or (
+            (1.0, 5.0) if "haiku" in model else (3.0, 15.0) if "sonnet" in model else (5.0, 25.0))
+    input_price, output_price = prices
     usage = response.usage
     return (usage.input_tokens * input_price + usage.output_tokens * output_price) / 1_000_000
 
+
+
+def _probe_temperature_support() -> bool:
+    try:
+        import inspect
+        from anthropic.resources.messages import Messages
+        return "temperature" in inspect.signature(Messages.create).parameters
+    except Exception:
+        return True
+
+
+_CREATE_ACCEPTS_TEMPERATURE = _probe_temperature_support()
 
 class OnePassLLM:
     """Send one prompt to an Anthropic model and return text or tool input."""
@@ -51,6 +68,9 @@ class OnePassLLM:
                 "input_schema": response_format,
             }]
             params["tool_choice"] = {"type": "tool", "name": "analyze_experimental_evidence"}
+        if not _CREATE_ACCEPTS_TEMPERATURE:
+            # Newer anthropic SDKs dropped `temperature` from messages.create().
+            params.pop("temperature", None)
         response = self.client.messages.create(**params)
         if not response.content:
             raise ValueError("Anthropic returned no content")
