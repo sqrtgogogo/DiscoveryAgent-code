@@ -89,8 +89,10 @@ class DeepResearchAgent(BaseAgent):
         result = ""
         error: Optional[Exception] = None
         try:
+            # DiscoveryAgent SaaS: allow routing through the runner's metering proxy.
+            base = os.getenv("PERPLEXITY_API_BASE", "https://api.perplexity.ai").rstrip("/")
             response = requests.post(
-                "https://api.perplexity.ai/chat/completions",
+                f"{base}/chat/completions",
                 json={
                     "model": "sonar-deep-research",
                     "messages": [{"role": "user", "content": prompt}],
